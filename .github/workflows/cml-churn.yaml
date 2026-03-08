@@ -1,0 +1,65 @@
+name: churn-imbalanced-dataset
+on: [push]
+permissions: write-all
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+
+    env:
+      REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Set up python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+
+      - name: Installation CML utility
+        uses: iterative/setup-cml@v2
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade "pip<24.1"
+          pip install -r requirements.txt
+          pip install "dvc[gdrive]"
+
+      - name: Setup Google Drive Credentials
+        run: |
+          echo '${{ secrets.GDRIVE_CREDENTIALS }}' > credentials.json
+          dvc remote modify gdrive_remote gdrive_use_service_account true
+          dvc remote modify gdrive_remote gdrive_service_account_json_file_path credentials.json
+
+      - name: DVC pull
+        run: |
+          dvc pull -v
+
+      - name: Train / Evalate model(s)
+        run: |
+          python script.py
+
+      - name: Track new artifacts with DVC
+        run: |
+          dvc add data/ models/
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.dvc models.dvc
+          git commit -m "Update DVC artifacts [skip ci]" || echo "Nothing to commit"
+
+      - name: push data & models to DVC remote
+        run: |
+          echo "skip push in CI"
+
+      - name: Generate Report
+        env:
+          REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "## Metrics" > report.md
+          cat metrics.txt >> report.md
+          echo "" >> report.md
+          echo "## Confusion Matrix" >> report.md
+          echo "![](./conf_matrix.png)" >> report.md
+          cml comment create report.md
